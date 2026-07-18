@@ -1,0 +1,12 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.pyc
+*.pymon
+*.egg-info/
+*.eggs
+*.DS_Store
+.coverage
+
+/.vscode/*
+timer.dat
+tmp/*
