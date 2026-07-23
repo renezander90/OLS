@@ -62,9 +62,12 @@ def regularize_S_H(S, H_mat, cutoff=1e-2):
     return S_reg, H_reg, U
 
 
-def polyvalm(poly, A):
+def polyvalm(poly, A, from_roots=False):
     # given polynomial p(x) compute p(A)
-    roots = poly.roots()
+    if from_roots:
+        roots = poly
+    else:
+        roots = poly.roots()
     I = np.eye(A.shape[0])
     res = np.eye(A.shape[0])
     for i in range(len(roots)):
@@ -78,6 +81,96 @@ def compute_true_energy(coef, H_scaled, psi0, alpha):
     psi = psi / np.linalg.norm(psi)
     E_true = alpha * (psi.conj() @ H_scaled @ psi).real
     return E_true
+
+
+def compute_true_energy_from_roots(roots, H_scaled, psi0, alpha):
+    psi = polyvalm(roots, H_scaled, from_roots=True) @ psi0
+    psi = psi / np.linalg.norm(psi)
+    E_true = alpha * (psi.conj() @ H_scaled @ psi).real
+    return E_true
+
+
+def compute_true_energy_clenshaw(coef, H_scaled, psi0, alpha):
+    psi = cheb_matvec_clenshaw(H_scaled, coef, psi0)
+    psi = psi / np.linalg.norm(psi)
+    E_true = alpha * (psi.conj() @ H_scaled @ psi).real
+    return E_true
+
+
+def cheb_matvec_clenshaw(A, coeffs, psi, interval=None, half_c0=False):
+    """
+    Compute y = p(A) @ psi for a Chebyshev expansion using Clenshaw recurrence.
+
+    Parameters
+    ----------
+    A : (n, n) ndarray
+        Square matrix.
+    coeffs : array_like, shape (m+1,)
+        Chebyshev coefficients in increasing order:
+        coeffs[k] multiplies T_k.
+    psi : (n,) or (n, nrhs) ndarray
+        Right-hand side vector, or a block of vectors.
+    interval : tuple (a, b), optional
+        If given, interpret the basis as shifted Chebyshev polynomials
+        T_k((2x - (a+b)) / (b-a)).
+        If None, use the standard basis T_k(x) on [-1, 1].
+    half_c0 : bool, optional
+        If True, interpret the series as
+            p(x) = coeffs[0]/2 + sum_{k=1}^m coeffs[k] T_k(...)
+        If False, interpret it as
+            p(x) = sum_{k=0}^m coeffs[k] T_k(...)
+
+    Returns
+    -------
+    y : ndarray
+        The vector/block p(A) @ psi.
+    """
+    A = np.asarray(A)
+    coeffs = np.atleast_1d(np.asarray(coeffs))
+    psi = np.asarray(psi)
+
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError("A must be a square matrix.")
+    if psi.ndim not in (1, 2):
+        raise ValueError("psi must be a vector or a 2D block of vectors.")
+    if psi.shape[0] != A.shape[0]:
+        raise ValueError("Incompatible shapes between A and psi.")
+
+    dtype = np.result_type(A.dtype, coeffs.dtype, psi.dtype, np.float64)
+    A = A.astype(dtype, copy=False)
+    coeffs = coeffs.astype(dtype, copy=False)
+    psi = psi.astype(dtype, copy=False)
+
+    if interval is None:
+        def M(v):
+            return A @ v
+    else:
+        a, b = interval
+        if not np.isfinite(a) or not np.isfinite(b) or a == b:
+            raise ValueError("interval must be a finite pair (a, b) with a != b.")
+        alpha = 2.0 / (b - a)
+        beta = -(a + b) / (b - a)
+
+        # M(v) = A_hat @ v, where A_hat = (2A - (a+b)I)/(b-a)
+        def M(v):
+            return alpha * (A @ v) + beta * v
+
+    m = len(coeffs) - 1
+    if m < 0:
+        return np.zeros_like(psi, dtype=dtype)
+
+    c0 = 0.5 * coeffs[0] if half_c0 else coeffs[0]
+    if m == 0:
+        return c0 * psi
+
+    bkp1 = np.zeros_like(psi, dtype=dtype)  # b_{k+1}
+    bkp2 = np.zeros_like(psi, dtype=dtype)  # b_{k+2}
+
+    for k in range(m, 0, -1):
+        bk = 2.0 * M(bkp1) - bkp2 + coeffs[k] * psi
+        bkp2, bkp1 = bkp1, bk
+
+    return M(bkp1) - bkp2 + c0 * psi
 
 
 def find_lanczos_polynomial(H_reg, S_reg, U):
