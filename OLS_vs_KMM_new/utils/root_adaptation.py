@@ -61,6 +61,7 @@ def evaluate_gols_adapted_vs_kmm(H, init_state, results, shots_ls, cutoff, K,
     gols_est, gols_true = [], []
     adapted_est, adapted_true = [], []
     kmm_est, kmm_true = [], []
+    tau_ls_by_shots, adapted_tau_ls_by_shots = [], []
 
     for shots in shots_ls:
         res = results[(shots, cutoff)]
@@ -71,11 +72,13 @@ def evaluate_gols_adapted_vs_kmm(H, init_state, results, shots_ls, cutoff, K,
 
         Tk_expvals = load_or_compute_tk(H, D, init_state, shots, k_max=2 * D + 1, tag=tag, cache_dir=cache_dir)
         tau = np.asarray(res["tau_ls"][:K], dtype=float)
-        _, est, true_val = adapt_roots(
+        tau_adapted, est, true_val = adapt_roots(
             tau, Tk_expvals, alpha, psi0, H_scaled, num_adaptations=num_adaptations, cutoff=cutoff
         )
         adapted_est.append(est)
         adapted_true.append(true_val)
+        tau_ls_by_shots.append(tau)
+        adapted_tau_ls_by_shots.append(tau_adapted)
 
     return {
         "shots_ls": shots_ls,
@@ -87,4 +90,8 @@ def evaluate_gols_adapted_vs_kmm(H, init_state, results, shots_ls, cutoff, K,
         "adapted_true": adapted_true,
         "kmm_est": kmm_est,
         "kmm_true": kmm_true,
+        # Original tau_ls (up to K) and root-adapted tau_ls, one array per shots
+        # value; polynomial roots are `1 / tau`.
+        "tau_ls": tau_ls_by_shots,
+        "adapted_tau_ls": adapted_tau_ls_by_shots,
     }

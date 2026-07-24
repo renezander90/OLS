@@ -201,3 +201,62 @@ def plot_gols_adapted_vs_kmm_comparison(data, E0, ylim=None, zoom_margin=None):
         ax.set_ylim(*ylim)
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     plt.show()
+
+
+def plot_root_adaptation(data, E0=None, xlim=None):
+    """Strip plot of GOLS filter-polynomial roots before vs after adaptation.
+
+    `data` is the dict returned by `evaluate_gols_adapted_vs_kmm`, which
+    includes `tau_ls` (original tau values, up to K) and `adapted_tau_ls`
+    (after root adaptation), one array per shot count. Polynomial roots are
+    `1 / tau` and are shown on the x-axis.
+
+    The y-axis has one row per shot count; within each row, the original
+    GOLS roots (blue, drawn slightly above) and the root-adapted GOLS roots
+    (orange, drawn slightly below) are connected by a thin line with dot
+    markers, so root positions can be compared directly on a shared x-axis.
+
+    If `E0` (the true ground-state energy) is given, a vertical dotted line
+    is drawn at `-E0` for reference.
+
+    Pass `xlim=(xmin, xmax)` to zoom in on a particular region of root
+    values; by default the x-axis autoscales.
+    """
+    shots_ls = data["shots_ls"]
+    K = data["K"]
+    cutoff = data["cutoff"]
+    n_shots = len(shots_ls)
+
+    fig, ax = plt.subplots(figsize=(14, 0.9 * n_shots + 3))
+
+    y_offset = 0.15
+    for i, (shots, tau, tau_adapted) in enumerate(zip(shots_ls, data["tau_ls"], data["adapted_tau_ls"])):
+        roots = np.sort(1.0 / np.asarray(tau, dtype=float))
+        roots_adapted = np.sort(1.0 / np.asarray(tau_adapted, dtype=float))
+        ax.plot(roots, np.full_like(roots, i + y_offset), color=_GOLS_COLOR, marker="o", alpha=0.8)
+        ax.plot(roots_adapted, np.full_like(roots_adapted, i - y_offset), color=_ADAPTED_COLOR,
+                marker="o", linestyle="--", alpha=0.8)
+
+    if E0 is not None:
+        ax.axvline(-E0, color="k", linestyle=":", linewidth=1.2)
+
+    ax.set_yticks(np.arange(n_shots))
+    ax.set_yticklabels([f"shots={_shots_label(shots)}" for shots in shots_ls])
+    ax.set_ylim(-0.6, n_shots - 0.4)
+    ax.set_xlabel(r"Root value ($1 / \tau$)")
+    ax.set_title(f"GOLS vs root-adapted GOLS polynomial roots (K={K}, cutoff={cutoff:g})")
+    ax.grid(alpha=0.3, axis="x")
+    if xlim is not None:
+        ax.set_xlim(*xlim)
+
+    method_handles = [
+        Line2D([0], [0], color=_GOLS_COLOR, marker="o", linestyle="-", label="GOLS"),
+        Line2D([0], [0], color=_ADAPTED_COLOR, marker="o", linestyle="--", label="Root-adapted GOLS"),
+    ]
+    if E0 is not None:
+        method_handles.append(Line2D([0], [0], color="k", linestyle=":", label=r"$-E_0$"))
+    ax.legend(handles=method_handles, loc="upper center", bbox_to_anchor=(0.5, -0.18),
+              ncol=len(method_handles), fontsize=_LEGEND_FONTSIZE)
+
+    fig.subplots_adjust(bottom=0.3)
+    plt.show()
