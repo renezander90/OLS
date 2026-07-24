@@ -130,6 +130,7 @@ def cheb_matvec_clenshaw(A, coeffs, psi, interval=None, half_c0=False):
     psi = np.asarray(psi)
 
     if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        print(A.shape)
         raise ValueError("A must be a square matrix.")
     if psi.ndim not in (1, 2):
         raise ValueError("psi must be a vector or a 2D block of vectors.")
