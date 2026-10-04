@@ -10,3 +10,6 @@ __pycache__/
 /.vscode/*
 timer.dat
 tmp/*
+
+# LaTeX drafts are kept locally
+*.tex
