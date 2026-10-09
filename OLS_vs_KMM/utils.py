@@ -2,7 +2,10 @@ import numpy as np
 import scipy as sp
 from scipy import optimize
 from scipy.linalg import eigh
+import scipy.sparse as sp_sparse
+from scipy.sparse.linalg import eigsh
 import matplotlib.pyplot as plt
+from functools import reduce
 
 def generate_random_Hamiltonian(L):
     dim = 2 ** L
@@ -11,9 +14,9 @@ def generate_random_Hamiltonian(L):
     H = (A + A.conjugate().T) / 2.0
     return H
 
-def heisenberg_hamiltonian(L, delta=1.0, J=1.0, B=0.5, periodic=True):
+def heisenberg_hamiltonian_sparse(L, delta=1.0, J=1.0, B=0.5, periodic=True):
     """
-    Construct the transverse field Heisenberg Hamiltonian.
+    Construct the transverse field Heisenberg Hamiltonian as a SciPy sparse CSR matrix.
 
     H = J * sum_{<i,j>} ( σx_i σx_j + σy_i σy_j + delta * σz_i σz_j ) + B * sum_{i}Z_i
 
@@ -32,10 +35,88 @@ def heisenberg_hamiltonian(L, delta=1.0, J=1.0, B=0.5, periodic=True):
 
     Returns
     -------
-    H : (2**L, 2**L) ndarray (complex)
-        Dense Hamiltonian matrix.
+    H : scipy.sparse.csr_matrix (complex)
+        Sparse Hamiltonian matrix.
     """
-    from functools import reduce
+    # Pauli matrices in CSR format
+    sx = sp_sparse.csr_matrix([[0, 1],
+                               [1, 0]], dtype=complex)
+    sy = sp_sparse.csr_matrix([[0, -1j],
+                               [1j, 0]], dtype=complex)
+    sz = sp_sparse.csr_matrix([[1, 0],
+                               [0, -1]], dtype=complex)
+    I2 = sp_sparse.eye(2, dtype=complex, format='csr')
+
+    dim = 2**L
+    H = sp_sparse.csr_matrix((dim, dim), dtype=complex)
+
+    def kron_all_sparse(ops):
+        """Kronecker product of a list of single-site sparse operators."""
+        return reduce(lambda a, b: sp_sparse.kron(a, b, format='csr'), ops)
+
+    if periodic is True:
+        bonds = [(i, (i + 1) % L) for i in range(L)]
+    else:
+        bonds = [(i, i + 1) for i in range(L - 1)]
+
+    # Sum over bonds
+    for i, j in bonds:
+        # Sx_i Sx_j term
+        ops = [I2] * L
+        ops[i] = sx
+        ops[j] = sx
+        H = H + J * kron_all_sparse(ops)
+
+        # Sy_i Sy_j term
+        ops = [I2] * L
+        ops[i] = sy
+        ops[j] = sy
+        H = H + J * kron_all_sparse(ops)
+
+        # delta * Sz_i Sz_j term
+        ops = [I2] * L
+        ops[i] = sz
+        ops[j] = sz
+        H = H + (J * delta) * kron_all_sparse(ops)
+
+    for i in range(L):
+        # B * Z_i term (transverse field in X, matches original definition)
+        ops = [I2] * L
+        ops[i] = sx
+        H = H + B * kron_all_sparse(ops)
+    return H.tocsr()
+
+sparse_heisenberg_hamiltonian = heisenberg_hamiltonian_sparse
+
+def heisenberg_hamiltonian(L, delta=1.0, J=1.0, B=0.5, periodic=True, sparse=False):
+    """
+    Construct the transverse field Heisenberg Hamiltonian.
+
+    H = J * sum_{<i,j>} ( σx_i σx_j + σy_i σy_j + delta * σz_i σz_j ) + B * sum_{i}Z_i
+
+    Parameters
+    ----------
+    L : int
+        Number of sites.
+    delta : float
+        Anisotropy parameter Δ.
+    J : float
+        Overall coupling constant.
+    B : float
+        Magnetic field strength.
+    periodic : bool
+        If True, use periodic boundary conditions.
+    sparse : bool, default=False
+        If True, return a scipy.sparse.csr_matrix.
+
+    Returns
+    -------
+    H : (2**L, 2**L) ndarray or csr_matrix (complex)
+        Hamiltonian matrix.
+    """
+    if sparse:
+        return heisenberg_hamiltonian_sparse(L, delta=delta, J=J, B=B, periodic=periodic)
+
     # Pauli matrices
     sx = np.array([[0, 1],
                    [1, 0]], dtype=complex)
@@ -44,7 +125,6 @@ def heisenberg_hamiltonian(L, delta=1.0, J=1.0, B=0.5, periodic=True):
     sz = np.array([[1, 0],
                    [0, -1]], dtype=complex)
     I2 = np.eye(2, dtype=complex)
-
 
     dim = 2**L
     H = np.zeros((dim, dim), dtype=complex)
@@ -86,12 +166,20 @@ def heisenberg_hamiltonian(L, delta=1.0, J=1.0, B=0.5, periodic=True):
     return H
 
 def rescale_Hamiltonian_spectrum(H, new_min=-1.0, new_max=1.0):
-    vals, _ = np.linalg.eigh(H)
-    old_min = vals.min()
-    old_max = vals.max()
-    # Linear rescaling
-    H_rescaled = (H - old_min * np.eye(H.shape[0])) * (new_max - new_min) / (old_max - old_min) + new_min * np.eye(H.shape[0])
-    return H_rescaled
+    if sp_sparse.issparse(H):
+        val_min = np.real(eigsh(H, k=1, which='SA', return_eigenvectors=False)[0])
+        val_max = np.real(eigsh(H, k=1, which='LA', return_eigenvectors=False)[0])
+        scale = (new_max - new_min) / (val_max - val_min)
+        I_s = sp_sparse.eye(H.shape[0], dtype=H.dtype, format='csr')
+        H_rescaled = scale * H + (new_min - val_min * scale) * I_s
+        return H_rescaled
+    else:
+        vals, _ = np.linalg.eigh(H)
+        old_min = vals.min()
+        old_max = vals.max()
+        # Linear rescaling
+        H_rescaled = (H - old_min * np.eye(H.shape[0])) * (new_max - new_min) / (old_max - old_min) + new_min * np.eye(H.shape[0])
+        return H_rescaled
 
 def generate_random_state(L):
     dim = 2 ** L
@@ -111,7 +199,6 @@ def singlet_product_state(L: int) -> np.ndarray:
     psi : (2**L,) complex ndarray
         Normalized state vector in the computational basis.
     """
-    from functools import reduce
     if L % 2 != 0:
         raise ValueError("L must be even to form L/2 singlet pairs.")
 
@@ -154,13 +241,22 @@ def eigenbasis_probabilities(states, eigvecs):
     return overlaps.T
 
 def expectation(O, psi):
-    return (psi.conj().T @ O @ psi).real
+    psi = np.asarray(psi).ravel()
+    return np.real(np.vdot(psi, O @ psi))
 
 def skewness(H, psi):
-    E = expectation(H, psi)
-    V = expectation(H@H, psi) - E**2
-    M_3 = expectation(H@H@H, psi)
-    return  (M_3-3*E*V-E**3)/(np.sqrt(V)**3)
+    psi = np.asarray(psi).ravel()
+    v1 = np.asarray(H @ psi).ravel()
+    v2 = np.asarray(H @ v1).ravel()
+    v3 = np.asarray(H @ v2).ravel()
+    E = np.real(np.vdot(psi, v1))
+    M_2 = np.real(np.vdot(psi, v2))
+    M_3 = np.real(np.vdot(psi, v3))
+    V = M_2 - E**2
+    if V > 1e-12:
+        return (M_3 - 3 * E * V - E**3) / (np.sqrt(V)**3)
+    else:
+        return 0.0
 
 def commutator(A, B):
     return A@B-B@A
@@ -172,32 +268,6 @@ def state_to_dm(psi):
 
 def fidelity(psi, phi):
     return abs(np.vdot(psi, phi))**2/abs((np.vdot(psi, psi))*abs(np.vdot(phi, phi)))
-
-def OLS_tau(H, psi):
-    """
-    Perform 1 iteration of OLS (for energy optimization) in tau-parameterization
-
-    Args:
-        H : array
-            Hamiltonian matrix.
-        psi : array
-            Initial state vector.
-    """
-    # Compute moments
-    M1 = np.real(np.vdot(psi, H @ psi))
-    M2 = np.real(np.vdot(psi, H @ H @ psi))
-    M3 = np.real(np.vdot(psi, H @ H @ H @ psi))
-    
-    tau_opt = OLS_tau_from_moments(M1, M2, M3)
-
-    # Update state: |Ψ'⟩ = (I - τH)|Ψ⟩ normalized
-    psi_new = psi - tau_opt * (H @ psi)
-    psi_new = psi_new / np.linalg.norm(psi_new)
-    
-    # Compute final energy
-    E_min = np.real(np.vdot(psi_new, H @ psi_new))
-    
-    return tau_opt, psi_new, E_min
 
 def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
     """Return the energy-minimizing tau for (I - tau H)|psi>.
@@ -265,17 +335,69 @@ def OLS_energy_after_tau_from_moments(m1, m2, m3, tau):
     E_min = numerator / denominator
     return E_min
 
+def OLS_tau(H, psi):
+    """
+    Perform 1 iteration of OLS (for energy optimization) in tau-parameterization
+
+    Args:
+        H : array or sparse matrix
+            Hamiltonian matrix.
+        psi : array
+            Initial state vector.
+    """
+    psi = np.asarray(psi).ravel()
+    v1 = np.asarray(H @ psi).ravel()
+    v2 = np.asarray(H @ v1).ravel()
+    v3 = np.asarray(H @ v2).ravel()
+
+    # Compute moments
+    M1 = np.real(np.vdot(psi, v1))
+    M2 = np.real(np.vdot(psi, v2))
+    M3 = np.real(np.vdot(psi, v3))
+    
+    tau_opt = OLS_tau_from_moments(M1, M2, M3)
+
+    # Update state: |Ψ'⟩ = (I - τH)|Ψ⟩ normalized
+    psi_new = psi - tau_opt * v1
+    psi_new = psi_new / np.linalg.norm(psi_new)
+    
+    # Compute final energy
+    E_min = np.real(np.vdot(psi_new, H @ psi_new))
+    
+    return tau_opt, psi_new, E_min
+
+def OLS_tau_F(H, psi, E0=None):
+    if E0 is None:
+        if sp_sparse.issparse(H):
+            E0 = np.real(eigsh(H, k=1, which='SA', return_eigenvectors=False)[0])
+        else:
+            E0 = sp.linalg.eigh(H, eigvals_only=True)[0]
+
+    psi = np.asarray(psi).ravel()
+    v1 = np.asarray(H @ psi).ravel()
+    v2 = np.asarray(H @ v1).ravel()
+
+    M1 = np.real(np.vdot(psi, v1))
+    M2 = np.real(np.vdot(psi, v2))
+    delta = M1 - E0
+    tau_opt = delta / (M2 - M1 * E0)
+    psi_new = psi - tau_opt * v1
+    psi_new = psi_new / np.linalg.norm(psi_new)
+    E_min = np.real(np.vdot(psi_new, H @ psi_new))
+
+    return tau_opt, psi_new, E_min
+
 def generalized_optimal_polynomial(H, psi0, m, tol=1e-12):
-    psi0 = np.asarray(psi0, dtype=complex)
+    psi0 = np.asarray(psi0, dtype=complex).ravel()
     psi0 = psi0 / np.linalg.norm(psi0)
 
-    # moments mu_k = <psi0|H^k|psi0>, k=0..2m-1
+    # moments mu_k = <psi0|H^k|psi0>, k=0..2m-1 computed via vector matrix-vector products
     mu = np.empty(2*m, dtype=complex)
-    H_power = np.eye(H.shape[0], dtype=complex)
-    for k in range(2*m):
-        if k > 0:
-            H_power = H_power @ H
-        mu[k] = psi0.conj().T @ (H_power @ psi0)
+    v = psi0.copy()
+    mu[0] = np.vdot(psi0, v)
+    for k in range(1, 2*m):
+        v = np.asarray(H @ v).ravel()
+        mu[k] = np.vdot(psi0, v)
     mu = np.real_if_close(mu, tol=1000)  # drop tiny imaginaries safely
 
     # Hankel matrices: N_{ij}=mu_{i+j}, M_{ij}=mu_{i+j+1}
@@ -295,8 +417,11 @@ def generalized_optimal_polynomial(H, psi0, m, tol=1e-12):
     a /= nrm
     return a, lambda_min
 
+# Alias for backwards compatibility with RAGOLS notebook
+generalized_optimal_polynomial2 = generalized_optimal_polynomial
+
 def lanczos_optimal_polynomial(H, psi0, m, tol=1e-12):
-    psi0 = np.asarray(psi0, dtype=complex)
+    psi0 = np.asarray(psi0, dtype=complex).ravel()
     psi0 = psi0 / np.linalg.norm(psi0)
     n = H.shape[0]
 
@@ -306,7 +431,7 @@ def lanczos_optimal_polynomial(H, psi0, m, tol=1e-12):
 
     # --- Lanczos iteration ---
     V[:, 0] = psi0
-    w = H @ V[:, 0]
+    w = np.asarray(H @ V[:, 0]).ravel()
     alpha[0] = np.real(np.vdot(V[:, 0], w))
 
     m_actual = m  # will update if breakdown
@@ -324,7 +449,7 @@ def lanczos_optimal_polynomial(H, psi0, m, tol=1e-12):
             break
 
         V[:, j+1] = w / beta[j]
-        w = H @ V[:, j+1]
+        w = np.asarray(H @ V[:, j+1]).ravel()
         alpha[j+1] = np.real(np.vdot(V[:, j+1], w))
 
     # --- Ritz eigenproblem in T ---
@@ -335,11 +460,11 @@ def lanczos_optimal_polynomial(H, psi0, m, tol=1e-12):
 
     # --- Moments and Gram matrix N (same as generalized) ---
     mu = np.empty(2*m_actual, dtype=complex)
-    H_power = np.eye(n, dtype=complex)
-    for k in range(2*m_actual):
-        if k > 0:
-            H_power = H_power @ H
-        mu[k] = psi0.conj().T @ (H_power @ psi0)
+    v = psi0.copy()
+    mu[0] = np.vdot(psi0, v)
+    for k in range(1, 2*m_actual):
+        v = np.asarray(H @ v).ravel()
+        mu[k] = np.vdot(psi0, v)
     mu = np.real_if_close(mu, tol=1000)
 
     N = np.fromfunction(lambda i, j: mu[i+j], (m_actual, m_actual), dtype=int)
@@ -377,17 +502,23 @@ def lanczos_optimal_polynomial(H, psi0, m, tol=1e-12):
     a /= nrm
 
     return a, lambda_min
-    
+
 def apply_poly_to_state(a, H, psi):
     """
     Compute psi = p(H) psi0, where p(x) = sum_k a[k] x^k.
+    Uses Horner's method (c * psi + H @ v) for sparse/dense matrix-free evaluation.
     a : array of polynomial coefficients (a[0] + a[1] x + ...).
-    H : matrix (Hamiltonian).
-    psi0 : initial state vector.
+    H : matrix (Hamiltonian, dense or sparse).
+    psi : initial state vector.
     """
-    psi_poly = sum(a[k] * np.linalg.matrix_power(H, k) @ psi for k in range(len(a)))
-    psi_poly = psi_poly / np.linalg.norm(psi_poly)
-    return psi_poly
+    psi_arr = np.asarray(psi, dtype=complex).ravel()
+    result = a[-1] * psi_arr
+    for c in reversed(a[:-1]):
+        result = c * psi_arr + np.asarray(H @ result).ravel()
+    norm = np.linalg.norm(result)
+    if norm > 1e-15:
+        result = result / norm
+    return result
 
 def make_polynomial_from_coef(a):
     # Create a polynomial function p(x) from coefficients a in ascending order.
@@ -460,7 +591,8 @@ def run_param_rc(fontsize=24):
 
 def run_GOLS(H, psi, lambda0, steps):
     """Run greedy OLS for a fixed number of steps, returning trajectories."""
-    psi_current = psi / np.linalg.norm(psi)
+    psi_current = np.asarray(psi, dtype=complex).ravel()
+    psi_current = psi_current / np.linalg.norm(psi_current)
     energy_path = [expectation(H, psi_current)]
     fidelity_path = [fidelity(lambda0, psi_current)]
     states = [psi_current]
@@ -468,7 +600,7 @@ def run_GOLS(H, psi, lambda0, steps):
     log_scale = 0.0  # track scaling to avoid underflow
     for _ in range(steps):
         tau, psi_new, energy_curr = OLS_tau(H, psi_current)
-        u = psi_current - tau * (H @ psi_current)   # (I - tau H) |psi_k>
+        u = psi_current - tau * np.asarray(H @ psi_current).ravel()   # (I - tau H) |psi_k>
         n_k = np.linalg.norm(u)
         log_scale -= np.log(n_k)
         psi_current = psi_new # update state
@@ -504,3 +636,51 @@ def computational_zero_state(L):
     psi = np.zeros(dim, dtype=complex)
     psi[0] = 1.0
     return psi
+
+def ground_state(H):
+    """
+    Compute the ground state energy and state vector for a Hamiltonian H (dense or sparse).
+
+    Parameters
+    ----------
+    H : array or sparse matrix
+        Hamiltonian matrix.
+
+    Returns
+    -------
+    E0 : float
+        Ground state energy.
+    psi0 : 1D complex ndarray
+        Ground state eigenvector.
+    """
+    if sp_sparse.issparse(H):
+        vals, vecs = eigsh(H, k=1, which='SA')
+        return np.real(vals[0]), vecs[:, 0]
+    else:
+        vals, vecs = sp.linalg.eigh(H)
+        return vals[0], vecs[:, 0]
+
+def update_state_by_tau(H, psi, tau):
+    """
+    Apply (I - tau * H) to state psi and normalize.
+    Works for both dense and sparse H without forming identity matrices.
+    """
+    psi_arr = np.asarray(psi, dtype=complex).ravel()
+    new_state = psi_arr - tau * np.asarray(H @ psi_arr).ravel()
+    norm = np.linalg.norm(new_state)
+    if norm > 1e-15:
+        new_state = new_state / norm
+    return new_state
+
+def update_state_by_tau_ls(H, psi, roots):
+    """
+    Apply (I - tau_i * H) for each root in roots to state psi and normalize at each step.
+    Works for both dense and sparse H without forming identity matrices.
+    """
+    new_state = np.asarray(psi, dtype=complex).copy().ravel()
+    for tau in roots:
+        new_state = new_state - tau * np.asarray(H @ new_state).ravel()
+        norm = np.linalg.norm(new_state)
+        if norm > 1e-15:
+            new_state /= norm
+    return new_state
