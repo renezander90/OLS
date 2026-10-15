@@ -76,7 +76,7 @@ def plot_energy_vs_krylov_dimension(results, shots_ls, cutoff, E0, ylim=None, zo
         ax_true.plot(Ks, data["E_gols_ls_true"], color=_GOLS_COLOR, marker=marker, alpha=alpha)
         ax_true.plot(Ks, data["E_kmm_ls_true"], color=_KMM_COLOR, marker=marker, linestyle="--", alpha=alpha)
 
-    for ax, title in ((ax_est, "Estimated energy"), (ax_true, "True energy")):
+    for ax, title in ((ax_est, "Energy estimation"), (ax_true, "True energy")):
         ax.axhline(E0, color="k", linestyle=":", linewidth=1.2)
         ax.set_xlabel("Krylov subspace dimension K")
         ax.set_title(title)
@@ -359,6 +359,7 @@ def plot_gols_vs_kmm_histogram(
     tick_fontsize=None,
     legend_fontsize=None,
     show=True,
+    rwidth=None,
 ):
     """Plot histograms of GOLS vs KMM energy measurements across repeated runs at order(s) k.
 
@@ -412,6 +413,8 @@ def plot_gols_vs_kmm_histogram(
         Font size for axis tick labels. Defaults to ``fontsize - 4``.
     legend_fontsize : int or float, optional
         Font size for legend entries. Defaults to ``fontsize - 4``.
+    rwidth : float or None, default=None
+        Relative width of the bars as a fraction of the bin width (e.g. 0.85 to leave visual gaps between bins).
     """
     if isinstance(data_or_path, (str, Path)):
         data = load_histogram_results(data_or_path)
@@ -466,7 +469,7 @@ def plot_gols_vs_kmm_histogram(
         if safeguard_key not in data and f"E_gols_safeguarded_ls_{current_mode}_histogram" in data:
             safeguard_key = f"E_gols_safeguarded_ls_{current_mode}_histogram"
         adapted_key = f"E_gols_adapted_ls_{current_mode}_histogram"
-        title_prefix = "Estimated energy" if current_mode == "estimate" else "True energy"
+        title_prefix = "Energy estimation" if current_mode == "estimate" else "State preparation"
 
         for col_idx, (shots, k_val) in enumerate(col_pairs):
             ax = axes[row_idx, col_idx]
@@ -488,7 +491,7 @@ def plot_gols_vs_kmm_histogram(
                 ("KMM", kmm_vals, _KMM_COLOR),
             ]
             if len(safeguard_vals) > 0:
-                series_to_plot.append(("Safeguarded GOLS", safeguard_vals, _SAFEGUARD_COLOR))
+                series_to_plot.append(("sGOLS", safeguard_vals, _SAFEGUARD_COLOR))
             if len(adapted_vals) > 0:
                 series_to_plot.append(("RAGOLS", adapted_vals, _ADAPTED_COLOR))
 
@@ -499,7 +502,8 @@ def plot_gols_vs_kmm_histogram(
                         ha="center", va="center", transform=ax.transAxes, fontsize=label_fontsize)
                 continue
 
-            bin_edges = np.histogram_bin_edges(all_vals, bins=bins)
+            bin_range = (xlim[0], xlim[1]) if xlim is not None else None
+            bin_edges = np.histogram_bin_edges(all_vals, bins=bins, range=bin_range)
             alpha = 0.5 if len(series_to_plot) > 2 else 0.65
 
             for label, vals, color in series_to_plot:
@@ -525,6 +529,7 @@ def plot_gols_vs_kmm_histogram(
                         label=label,
                         edgecolor="black",
                         linewidth=0.5,
+                        rwidth=rwidth,
                     )
 
             if E0 is not None:
@@ -589,7 +594,7 @@ def plot_gols_vs_kmm_errorbars(
     zoom_margin=None,
     save_path=None,
     title=None,
-    xlabel=r"Iterations $k$",
+    xlabel=r"Polynomial order $k$",
     fontsize=16,
     title_fontsize=None,
     label_fontsize=None,
@@ -699,7 +704,7 @@ def plot_gols_vs_kmm_errorbars(
         for safe_prefix in ("E_gols_safeguard_ls_{m}_histogram", "E_gols_safeguarded_ls_{m}_histogram"):
             sample_key = safe_prefix.format(m="estimate")
             if sample_key in data and len(data[sample_key]) > 0:
-                methods.append(("Safeguarded GOLS", safe_prefix, _SAFEGUARD_COLOR, "^"))
+                methods.append(("sGOLS", safe_prefix, _SAFEGUARD_COLOR, "^"))
                 break
 
     if include_adapted is True:
@@ -752,7 +757,7 @@ def plot_gols_vs_kmm_errorbars(
     # Setup layout
     if mode == "both":
         fig, (ax_est, ax_true) = plt.subplots(1, 2, figsize=(18, 7), sharey=True)
-        panels = [("estimate", ax_est, "Estimated energy"), ("true", ax_true, "True energy")]
+        panels = [("estimate", ax_est, "Energy estimation"), ("true", ax_true, "State preparation")]
     elif mode == "estimate":
         fig, ax = plt.subplots(1, 1, figsize=(10, 7))
         panels = [("estimate", ax, title)]
@@ -825,7 +830,7 @@ def plot_gols_vs_kmm_errorbars(
                     if error_type == "percentile":
                         med = np.median(vals)
                         centers.append(med)
-                        errs.append([med - np.percentile(vals, 16), np.percentile(vals, 84) - med])
+                        errs.append([med - np.percentile(vals, 49), np.percentile(vals, 51) - med])
                     else:
                         mu = np.mean(vals)
                         s = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
