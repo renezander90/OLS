@@ -287,11 +287,11 @@ def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
     if V <= eps:
         return 0.0
 
-    if Delta < 0:
+    """ if Delta < 0:
         if Delta > -1e-12:
             Delta = 0.0  
         else:
-            return 0.0  
+            return 0.0  """ 
 
     sqrt_delta = np.sqrt(Delta)
     if abs(W) < eps:
@@ -304,8 +304,48 @@ def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
             tau = (-U + sqrt_delta) / (2 * W)
 
 
-    if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+    """ if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+        return 0.0 """
+
+    return tau
+
+def OLS_tau_from_moments_bad(m1, m2, m3, eps=1e-14):
+    """Return the energy-minimizing tau for (I - tau H)|psi>.
+
+    The stationary condition for
+    E(tau) = (m1 - 2 tau m2 + tau**2 m3)
+             / (1 - 2 tau m1 + tau**2 m2)
+    is W tau**2 + U tau - V = 0, where
+    U = m3 - m1*m2, V = m2 - m1**2, W = m2**2 - m1*m3.
+    The expression below is the numerically stable positive root.
+    """
+    U = m3 - m1 * m2
+    V = m2 - m1**2
+    W = m2**2 - m1 * m3
+    Delta = U**2 + 4 * W * V
+
+    if V <= eps:
         return 0.0
+
+    """ if Delta < 0:
+        if Delta > -1e-12:
+            Delta = 0.0  
+        else:
+            return 0.0  """ 
+
+    sqrt_delta = np.sqrt(Delta)
+    if abs(W) < eps:
+        tau = V / U if abs(U) >= eps else 1.0
+    else:
+        stable_denominator = U - sqrt_delta
+        if abs(stable_denominator) >= eps:
+            tau = (2 * V) / stable_denominator
+        else:
+            tau = (-U - sqrt_delta) / (2 * W)
+
+
+    """ if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+        return 0.0 """
 
     return tau
 
@@ -343,6 +383,57 @@ def OLS_energy_after_tau_from_moments(m1, m2, m3, tau):
         raise ValueError("Denominator is too small, cannot compute energy.")
     E_min = numerator / denominator
     return E_min
+
+def centered_tau_from_moments(m1, m2, m3, eps=1e-14):
+    """Return the energy-minimizing step tau_eff using the centered Hamiltonian H - <E>.
+
+    The centered moments of H - <E> are:
+    m1_c = 0
+    m2_c = m2 - m1**2 = V
+    m3_c = m3 - 3*m1*m2 + 2*m1**3
+    and the stationary condition reduces to m2_c**2 tau_c**2 + m3_c tau_c - m2_c = 0.
+    """
+    E_curr = m1
+    m2_c = m2 - m1**2
+    m3_c = m3 - 3.0 * m1 * m2 + 2.0 * (m1**3)
+    if m2_c <= eps:
+        return 0.0, 0.0, E_curr
+    Delta_c = m3_c**2 + 4.0 * (m2_c**3)
+    if Delta_c < 0:
+        Delta_c = 0.0
+    sqrt_delta = np.sqrt(Delta_c)
+    denom = m3_c + sqrt_delta
+    if abs(denom) < eps:
+        tau_c = 0.0
+    else:
+        tau_c = (2.0 * m2_c) / denom
+    norm_factor = 1.0 + tau_c * E_curr
+    tau_eff = (tau_c / norm_factor) if abs(norm_factor) >= eps else 0.0
+    return tau_eff, tau_c, E_curr
+
+def OLS_tau_centered(H, psi):
+    """
+    Perform 1 iteration of OLS using the centered Hamiltonian H - <E> at this step.
+    """
+    psi = np.asarray(psi).ravel()
+    E_curr = np.real(np.vdot(psi, H @ psi))
+    H_c_psi = np.asarray(H @ psi).ravel() - E_curr * psi
+    v2_c = np.asarray(H @ H_c_psi).ravel() - E_curr * H_c_psi
+    v3_c = np.asarray(H @ v2_c).ravel() - E_curr * v2_c
+
+    m2_c = np.real(np.vdot(psi, v2_c))
+    m3_c = np.real(np.vdot(psi, v3_c))
+
+    Delta_c = m3_c**2 + 4.0 * (m2_c**3)
+    if Delta_c < 0:
+        Delta_c = 0.0
+    tau_c = (2.0 * m2_c) / (m3_c + np.sqrt(Delta_c)) if (m3_c + np.sqrt(Delta_c)) > 1e-14 else 0.0
+
+    psi_new = psi - tau_c * H_c_psi
+    psi_new = psi_new / np.linalg.norm(psi_new)
+    E_min = np.real(np.vdot(psi_new, H @ psi_new))
+    return tau_c, psi_new, E_min
+
 
 def OLS_tau(H, psi):
     """
