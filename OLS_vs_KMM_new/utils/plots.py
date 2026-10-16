@@ -830,7 +830,7 @@ def plot_gols_vs_kmm_errorbars(
                     if error_type == "percentile":
                         med = np.median(vals)
                         centers.append(med)
-                        errs.append([med - np.percentile(vals, 49), np.percentile(vals, 51) - med])
+                        errs.append([med - np.percentile(vals, 16), np.percentile(vals, 84) - med])
                     else:
                         mu = np.mean(vals)
                         s = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
