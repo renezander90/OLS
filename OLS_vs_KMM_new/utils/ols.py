@@ -41,20 +41,35 @@ def tau_to_coef(tau):
     return coef
 
 
-def OLS_tau_from_moments(m1, m2, m3):
+def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
     U = m3 - m1 * m2
     V = m2 - m1**2
     W = m2**2 - m1 * m3
     Delta = U**2 + 4 * W * V
 
+    if V <= eps:
+        return 1.0
+
     if Delta < 0:
         if Delta > -1e-12:
-            Delta = 0.0
+            Delta = 0.0  
         else:
-            return 0
-    elif abs(U + np.sqrt(Delta)) < 1e-14:
-        return 0
-    return (U + np.sqrt(Delta)) / (2 * W)
+            return 0.0  
+
+    sqrt_delta = np.sqrt(Delta)
+    if abs(W) < eps:
+        tau = V / U if abs(U) >= eps else 1.0
+    else:
+        stable_denominator = U + sqrt_delta
+        if abs(stable_denominator) >= eps:
+            tau = (2 * V) / stable_denominator
+        else:
+            tau = (-U + sqrt_delta) / (2 * W)
+
+    if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+        return 0.0
+
+    return tau
 
 
 def OLS_energy_after_tau_from_moments(m1, m2, m3, tau):
@@ -69,12 +84,12 @@ def run_ols_step(coef, Hs, alpha, psi0, H_scaled, step, cutoff=1e-2):
     m1, m2, m3 = moments_from_Hr(coef, Hs[0], Hs[1], Hs[2], Hs[3], whiten=True, cutoff=cutoff)
 
     if step == 0:
-        est = m1
+        est = m1 * alpha
         true_val = alpha * (psi0.conj() @ H_scaled @ psi0).real
         return coef, est, true_val, 0.0
 
     tau_opt = OLS_tau_from_moments(m1, m2, m3)
-    est = OLS_energy_after_tau_from_moments(m1, m2, m3, tau_opt)
+    est = OLS_energy_after_tau_from_moments(m1, m2, m3, tau_opt) * alpha
     coef_new = update_cheb_coeffs_linear(coef, tau_opt)
     true_val = compute_true_energy_clenshaw(coef_new, H_scaled, psi0, alpha)
     return coef_new, est, true_val, tau_opt
@@ -102,7 +117,7 @@ def evaluate_gols_vs_kmm(H, D, init_state, shots_ls, cutoffs, cache_dir="tk_cach
 
     results = {}
     for shots in shots_ls:
-        Tk_expvals = load_or_compute_tk(H, D, init_state, shots, k_max=2 * D + 1, tag=tag, cache_dir=cache_dir)
+        Tk_expvals = load_or_compute_tk(H, D, init_state, shots, k_max=2 * D + 3, tag=tag, cache_dir=cache_dir)
         for cutoff in cutoffs:
             coef = np.array([1.0], dtype=float)
             Es_est = []
