@@ -283,22 +283,31 @@ def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
     V = m2 - m1**2
     W = m2**2 - m1 * m3
     Delta = U**2 + 4 * W * V
-    
+
+    if V <= eps:
+        return 0.0
+
     if Delta < 0:
         if Delta > -1e-12:
-            Delta = 0.0 # numerical safety
+            Delta = 0.0  
         else:
-            return 0
+            return 0.0  
 
     sqrt_delta = np.sqrt(Delta)
     if abs(W) < eps:
-        return V / U if abs(U) >= eps else 0
+        tau = V / U if abs(U) >= eps else 1.0
+    else:
+        stable_denominator = U + sqrt_delta
+        if abs(stable_denominator) >= eps:
+            tau = (2 * V) / stable_denominator
+        else:
+            tau = (-U + sqrt_delta) / (2 * W)
 
-    stable_denominator = U + sqrt_delta
-    if abs(stable_denominator) >= eps:
-        return (2 * V) / stable_denominator
 
-    return (-U + sqrt_delta) / (2 * W)
+    if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+        return 0.0
+
+    return tau
 
 def update_cheb_coeffs_linear(a, tau):
     """Return Chebyshev coefficients for (1 - tau*x) * sum_k a_k T_k(x)."""

@@ -234,9 +234,9 @@ def lanczos_expvals(
     def resample(meas, shots):
         outcomes = list(meas.keys())
         probabilities = list(meas.values())
-        sampled_outcomes = np.random.choice(outcomes, size=shots, p=probabilities)
-        unique, counts = np.unique(sampled_outcomes, return_counts=True)
-        return dict(zip(unique, counts / shots))
+        indices = np.random.choice(len(outcomes), size=shots, p=probabilities)
+        unique_idx, counts = np.unique(indices, return_counts=True)
+        return {outcomes[i]: counts[j] / shots for j, i in enumerate(unique_idx)}
     
     # Set default options
     #if not "shots" in mes_kwargs:
@@ -275,18 +275,26 @@ def lanczos_expvals(
             expvals = expvals.at[k].set(val)
 
     else:
-        expvals = np.zeros((repetitions,n))
+        expvals = np.zeros((repetitions, n))
+        shots = mes_kwargs.get("shots", None)
+        sim_kwargs = {k: v for k, v in mes_kwargs.items() if k != "shots"}
+
         for k in range(0, n):
             if k % 2 == 0:
                 qargs = lanczos_even(BE, k, operand_prep)
-                meas = multi_measurement(list(qargs), **mes_kwargs) if len(qargs) > 1 else qargs[0].get_measurement(**mes_kwargs)
+                meas = multi_measurement(list(qargs), **sim_kwargs) if len(qargs) > 1 else qargs[0].get_measurement(**sim_kwargs)
             else:
                 qarg = lanczos_odd(BE, k, operand_prep)
-                meas = qarg.get_measurement(**mes_kwargs)
+                meas = qarg.get_measurement(**sim_kwargs)
 
-            for l in range(repetitions):
-                meas_resampled = resample(meas, mes_kwargs["shots"])
-                expvals[l, k] = compute_expectation(meas_resampled)
+            if shots is not None:
+                for l in range(repetitions):
+                    meas_resampled = resample(meas, shots)
+                    expvals[l, k] = compute_expectation(meas_resampled)
+            else:
+                val = compute_expectation(meas)
+                for l in range(repetitions):
+                    expvals[l, k] = val
 
     return expvals if repetitions > 1 else expvals[0]
 
