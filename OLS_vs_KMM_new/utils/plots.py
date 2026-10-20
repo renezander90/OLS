@@ -564,12 +564,12 @@ def plot_gols_vs_kmm_histogram(
 
             ax.legend(fontsize=legend_fontsize)
 
-    fig.tight_layout(rect=(0, 0, 1, 0.96))
-    if save_path is not None:
-        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.tight_layout(rect=(0, 0, 1, 0.96))
+        if save_path is not None:
+            Path(save_path).parent.mkdir(parents=True, exist_ok=True)
         plt.savefig(save_path, dpi=600, bbox_inches="tight")
-    if show:
-        plt.show()
+        if show:
+            plt.show()
     return fig, axes
 
 
