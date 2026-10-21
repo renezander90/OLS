@@ -48,7 +48,7 @@ def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
     Delta = U**2 + 4 * W * V
 
     if V <= eps:
-        return 1.0
+        return 0.0
 
     if Delta < 0:
         if Delta > -1e-12:
