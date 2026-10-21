@@ -585,6 +585,10 @@ def plot_gols_vs_kmm_errorbars(
     include_adapted=None,
     include_gols=True,
     include_kmm=True,
+    include_exact=None,
+    exact_gols=None,
+    exact_color=None,
+    exact_label="Exact GOLS",
     max_reps=None,
     jitter=0.08,
     capsize=4,
@@ -734,6 +738,46 @@ def plot_gols_vs_kmm_errorbars(
     else:
         offsets = np.zeros(n_methods)
 
+    # Process exact GOLS trajectory if requested
+    if exact_gols is None and include_exact is not None:
+        exact_gols = include_exact
+
+    exact_vals = None
+    if exact_gols is not None and exact_gols is not False:
+        if isinstance(exact_gols, (list, np.ndarray, tuple)):
+            exact_vals = np.asarray(exact_gols, dtype=float)
+        elif isinstance(exact_gols, dict):
+            c_key = f"{cutoff:g}" if cutoff is not None else "0.001"
+            if c_key in exact_gols:
+                sub = exact_gols[c_key]
+                sub_vals = sub["E_exact"] if isinstance(sub, dict) and "E_exact" in sub else sub
+                exact_vals = np.array([sub_vals[k - 1] for k in k_ls if k - 1 < len(sub_vals)], dtype=float)
+            elif cutoff in exact_gols:
+                sub_vals = exact_gols[cutoff]
+                sub_vals = sub_vals["E_exact"] if isinstance(sub_vals, dict) and "E_exact" in sub_vals else sub_vals
+                exact_vals = np.array([sub_vals[k - 1] for k in k_ls if k - 1 < len(sub_vals)], dtype=float)
+            else:
+                exact_vals = np.array([exact_gols.get(k, np.nan) for k in k_ls], dtype=float)
+        elif exact_gols is True:
+            cache_candidates = [
+                Path("tk_cache/exact_gols_hadamard.json"),
+                Path("OLS_vs_KMM_new/tk_cache/exact_gols_hadamard.json"),
+            ]
+            if isinstance(data_or_path, (str, Path)):
+                cache_candidates.insert(0, Path(data_or_path).parent / "exact_gols_hadamard.json")
+            for c_path in cache_candidates:
+                if c_path.exists():
+                    try:
+                        with open(c_path, "r", encoding="utf-8") as f:
+                            edata = json.load(f)
+                        c_key = f"{cutoff:g}" if cutoff is not None else "0.001"
+                        if c_key in edata:
+                            sub_vals = edata[c_key]["E_exact"]
+                            exact_vals = np.array([sub_vals[k - 1] for k in k_ls if k - 1 < len(sub_vals)], dtype=float)
+                            break
+                    except Exception:
+                        pass
+
     # Determine default title (shots and cutoff only)
     cutoff_str = f"{cutoff:g}" if cutoff is not None else "None"
     if title is None:
@@ -858,6 +902,24 @@ def plot_gols_vs_kmm_errorbars(
 
         if E0 is not None:
             ax_p.axhline(E0, color="k", linestyle=":", linewidth=1.5, label=r"True $\lambda_0$")
+
+        if exact_vals is not None and len(exact_vals) > 0:
+            c_exact = exact_color if exact_color is not None else "#1D3557"
+            x_exact = k_ls[:len(exact_vals)]
+            y_exact = exact_vals[:len(k_ls)]
+            ax_p.plot(
+                x_exact, y_exact,
+                linestyle="--",
+                color=c_exact,
+                marker="s",
+                markersize=max(markersize - 1, 4),
+                markerfacecolor="white",
+                markeredgecolor=c_exact,
+                markeredgewidth=1.5,
+                linewidth=linewidth + 0.2,
+                label=exact_label,
+                zorder=4,
+            )
 
         if panel_title is not None:
             ax_p.set_title(panel_title, fontsize=title_fontsize)
