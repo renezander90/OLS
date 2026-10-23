@@ -66,7 +66,10 @@ def OLS_tau_from_moments(m1, m2, m3, eps=1e-14):
         else:
             tau = (-U + sqrt_delta) / (2 * W)
 
-    if tau <= 0 or tau * (U * tau - 2 * V) >= 0:
+    # Energy change Delta E = tau * (U * tau - 2 * V) / denom.
+    # Energy decreases iff tau * (U * tau - 2 * V) < 0.
+    # Negative tau is physically valid when the upper Ritz root theta_2 < 0 (e.g. for singlet states).
+    if tau * (U * tau - 2 * V) >= 0:
         return 0.0
 
     return tau
