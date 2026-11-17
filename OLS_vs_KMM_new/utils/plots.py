@@ -360,6 +360,9 @@ def plot_gols_vs_kmm_histogram(
     legend_fontsize=None,
     show=True,
     rwidth=None,
+    kmm_label="KMM",
+    legend="each",
+    title_style="full",
 ):
     """Plot histograms of GOLS vs KMM energy measurements across repeated runs at order(s) k.
 
@@ -415,7 +418,21 @@ def plot_gols_vs_kmm_histogram(
         Font size for legend entries. Defaults to ``fontsize - 4``.
     rwidth : float or None, default=None
         Relative width of the bars as a fraction of the bin width (e.g. 0.85 to leave visual gaps between bins).
+    kmm_label : str, default="KMM"
+        Legend label of the KMM series (e.g. "Krylov").
+    legend : {"each", "first", "figure"}, default="each"
+        "each": a legend in every panel; "first": only in the first panel;
+        "figure": a single shared legend below the panels.
+    title_style : {"full", "compact"}, default="full"
+        "full": every panel title has the method, K, M and cutoff.
+        "compact": one figure title with the method ("State preparation"/"Energy estimation"),
+        M and the cutoff; panel titles show only K (plus M if several shot counts are plotted,
+        and the method if mode="both").
     """
+    if title_style not in ("full", "compact"):
+        raise ValueError(f"title_style must be 'full' or 'compact', got {title_style!r}")
+    if legend not in ("each", "first", "figure"):
+        raise ValueError(f"legend must be 'each', 'first' or 'figure', got {legend!r}")
     if isinstance(data_or_path, (str, Path)):
         data = load_histogram_results(data_or_path)
     else:
@@ -488,7 +505,7 @@ def plot_gols_vs_kmm_histogram(
 
             series_to_plot = [
                 ("GOLS", gols_vals, _GOLS_COLOR),
-                ("KMM", kmm_vals, _KMM_COLOR),
+                (kmm_label, kmm_vals, _KMM_COLOR),
             ]
             if len(safeguard_vals) > 0:
                 series_to_plot.append(("sGOLS", safeguard_vals, _SAFEGUARD_COLOR))
@@ -539,7 +556,15 @@ def plot_gols_vs_kmm_histogram(
             cutoff_str = rf", $\bar{{\lambda}} = {cutoff:g}$" if cutoff is not None else ""
             col_label = rf"$K = {k_val}$, $M = {_shots_label(shots)}${cutoff_str}"
 
-            ax.set_title(f"{title_prefix} ({col_label})", fontsize=title_fontsize)
+            if title_style == "compact":
+                sub = rf"$K = {k_val}$"
+                if len(shots_ls) > 1:
+                    sub += rf", $M = {_shots_label(shots)}$"
+                if len(modes) > 1:
+                    sub = f"{title_prefix}: {sub}"
+                ax.set_title(sub, fontsize=title_fontsize)
+            else:
+                ax.set_title(f"{title_prefix} ({col_label})", fontsize=title_fontsize)
             ax.set_xlabel("Energy", fontsize=label_fontsize)
             ax.tick_params(axis="both", labelsize=tick_fontsize)
             ax.grid(alpha=0.3)
@@ -562,7 +587,34 @@ def plot_gols_vs_kmm_histogram(
             elif normalize in (True, "probability", "relative", "peak"):
                 ax.set_ylim(0, 1)
 
-            ax.legend(fontsize=legend_fontsize)
+            if legend == "each":
+                ax.legend(fontsize=legend_fontsize)
+
+        if title_style == "compact" and row_idx == len(modes) - 1:
+            parts = []
+            if len(shots_ls) == 1:
+                parts.append(rf"$M = {_shots_label(shots_ls[0])}$")
+            if cutoff is not None:
+                parts.append(rf"$\bar{{\lambda}} = {cutoff:g}$")
+            details = ", ".join(parts)
+            head = title_prefix if len(modes) == 1 else ""
+            sup = f"{head} ({details})" if head and details else (head or details)
+            if sup:
+                fig.suptitle(sup, fontsize=title_fontsize + 3)
+
+        if legend != "each" and row_idx == len(modes) - 1:
+            # one legend: collect unique entries over all panels (a series may be missing in some panels)
+            entries = {}
+            for a in axes.ravel():
+                for h, lab in zip(*a.get_legend_handles_labels()):
+                    entries.setdefault(lab, h)
+            if entries:
+                if legend == "first":
+                    axes[0, 0].legend(list(entries.values()), list(entries.keys()), fontsize=legend_fontsize)
+                else:
+                    fig.legend(list(entries.values()), list(entries.keys()), loc="upper center",
+                               bbox_to_anchor=(0.5, 0.0), ncol=len(entries), fontsize=legend_fontsize,
+                               frameon=True)
 
         fig.tight_layout(rect=(0, 0, 1, 0.96))
         if save_path is not None:
