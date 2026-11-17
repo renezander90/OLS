@@ -633,7 +633,7 @@ def plot_gols_vs_kmm_errorbars(
         - "std": Sample standard deviation across repetitions (shows shot fluctuation).
         - "sem": Standard error of the mean (std / sqrt(N)).
         - "ci95": 95% confidence interval of the mean (1.96 * sem).
-        - "percentile": Median with 16th and 84th percentiles.
+        - "percentile": Median with 25 and 75 percentiles.
     include_safeguard : bool or {"auto"}, default="auto"
         Whether to include safeguarded GOLS. If "auto", included if safeguard data is present.
     include_adapted : bool or None, default=None
@@ -794,7 +794,7 @@ def plot_gols_vs_kmm_errorbars(
     elif error_type == "ci95":
         err_label = "95% CI of mean"
     elif error_type == "percentile":
-        err_label = "Median [16%, 84%]"
+        err_label = "Median [25%, 75%]"
     else:
         err_label = error_type
 
@@ -834,7 +834,7 @@ def plot_gols_vs_kmm_errorbars(
                         if error_type == "percentile":
                             med = np.median(vals)
                             centers.append(med)
-                            errs.append([med - np.percentile(vals, 16), np.percentile(vals, 84) - med])
+                            errs.append([med - np.percentile(vals, 25), np.percentile(vals, 75) - med])
                         else:
                             mu = np.mean(vals)
                             s = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
@@ -874,7 +874,7 @@ def plot_gols_vs_kmm_errorbars(
                     if error_type == "percentile":
                         med = np.median(vals)
                         centers.append(med)
-                        errs.append([med - np.percentile(vals, 16), np.percentile(vals, 84) - med])
+                        errs.append([med - np.percentile(vals, 25), np.percentile(vals, 75) - med])
                     else:
                         mu = np.mean(vals)
                         s = np.std(vals, ddof=1) if len(vals) > 1 else 0.0
