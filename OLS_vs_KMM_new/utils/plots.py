@@ -363,6 +363,7 @@ def plot_gols_vs_kmm_histogram(
     kmm_label="KMM",
     legend="each",
     title_style="full",
+    include_gols=True,
 ):
     """Plot histograms of GOLS vs KMM energy measurements across repeated runs at order(s) k.
 
@@ -428,6 +429,8 @@ def plot_gols_vs_kmm_histogram(
         "compact": one figure title with the method ("State preparation"/"Energy estimation"),
         M and the cutoff; panel titles show only K (plus M if several shot counts are plotted,
         and the method if mode="both").
+    include_gols : bool, default=True
+        Whether to include the (plain) GOLS histogram.
     """
     if title_style not in ("full", "compact"):
         raise ValueError(f"title_style must be 'full' or 'compact', got {title_style!r}")
@@ -503,16 +506,17 @@ def plot_gols_vs_kmm_histogram(
                 else np.array([], dtype=float)
             )
 
-            series_to_plot = [
-                ("GOLS", gols_vals, _GOLS_COLOR),
-                (kmm_label, kmm_vals, _KMM_COLOR),
-            ]
+            series_to_plot = []
+            if include_gols:
+                series_to_plot.append(("GOLS", gols_vals, _GOLS_COLOR))
+            series_to_plot.append((kmm_label, kmm_vals, _KMM_COLOR))
             if len(safeguard_vals) > 0:
                 series_to_plot.append(("sGOLS", safeguard_vals, _SAFEGUARD_COLOR))
             if len(adapted_vals) > 0:
                 series_to_plot.append(("RAGOLS", adapted_vals, _ADAPTED_COLOR))
 
-            all_vals = np.concatenate([vals for _, vals, _ in series_to_plot if len(vals) > 0])
+            nonempty = [vals for _, vals, _ in series_to_plot if len(vals) > 0]
+            all_vals = np.concatenate(nonempty) if nonempty else np.array([], dtype=float)
             if len(all_vals) == 0:
                 cutoff_no_data = rf"\n$\bar{{\lambda}} = {cutoff:g}$" if cutoff is not None else ""
                 ax.text(0.5, 0.5, rf"No data\n$K = {k_val}$, $M = {_shots_label(shots)}${cutoff_no_data}",
