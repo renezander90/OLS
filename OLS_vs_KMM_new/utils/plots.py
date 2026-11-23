@@ -14,9 +14,9 @@ _LEGEND_FONTSIZE = 15
 
 # Fixed method colors shared across all plots: GOLS is blue, KMM is green.
 # Root-adapted GOLS and Safeguarded GOLS get distinct warm colors.
-_GOLS_COLOR = "#4C78A8"
-_KMM_COLOR = "#2CA02C"
-_ADAPTED_COLOR = "#F58518"
+_GOLS_COLOR = "#1F6CC5"
+_KMM_COLOR = "#288078"
+_ADAPTED_COLOR = "#C97D7C"
 _SAFEGUARD_COLOR = "#EB6834"
 
 # Marker shapes cycled per shot count (color/linestyle already encode the
