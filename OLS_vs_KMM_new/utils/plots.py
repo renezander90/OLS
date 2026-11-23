@@ -576,7 +576,7 @@ def plot_gols_vs_kmm_histogram(
                 if normalize in (True, "probability", "relative"):
                     ylabel = "Probability"
                 elif normalize == "peak":
-                    ylabel = "Normalized frequency (peak=1)"
+                    ylabel = "Normalized frequency"
                 elif normalize == "density":
                     ylabel = "Density"
                 else:
